@@ -11,11 +11,31 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(ClientException.class)
     public ProblemDetail handleClientException(ClientException ex) {
-        return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_GATEWAY, ex.getMessage());
+
+        ProblemDetail problemDetail = ProblemDetail.forStatus(HttpStatus.BAD_GATEWAY);
+        problemDetail.setTitle("External Service Error");
+        problemDetail.setDetail(ex.getMessage());
+
+        return problemDetail;
+    }
+
+    @ExceptionHandler(Exception.class)
+    public ProblemDetail handleException(Exception ex) {
+
+        ProblemDetail problemDetail = ProblemDetail.forStatus(HttpStatus.INTERNAL_SERVER_ERROR);
+        problemDetail.setTitle("Unexpected Error");
+        problemDetail.setDetail(ex.getMessage());
+
+        return problemDetail;
     }
 
     @ExceptionHandler(UnsupportedOperationException.class)
-    public ProblemDetail handleNotImplemented(UnsupportedOperationException ex) {
-        return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_IMPLEMENTED, ex.getMessage());
+    public ProblemDetail handleUnsupportedOperation(UnsupportedOperationException ex) {
+
+        ProblemDetail problemDetail = ProblemDetail.forStatus(HttpStatus.NOT_IMPLEMENTED);
+        problemDetail.setTitle("Not Implemented");
+        problemDetail.setDetail(ex.getMessage());
+
+        return problemDetail;
     }
 }

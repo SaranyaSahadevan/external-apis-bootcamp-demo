@@ -1,35 +1,86 @@
 package com.accenture.externalapis.demo.client;
 
 import com.accenture.externalapis.demo.config.ExternalServiceProperties;
+import com.accenture.externalapis.demo.dto.BookApiResponse;
+import com.accenture.externalapis.demo.dto.BookDto;
 import org.springframework.stereotype.Component;
 import org.springframework.web.reactive.function.client.WebClient;
+import org.springframework.web.reactive.function.client.WebClientRequestException;
+import org.springframework.web.reactive.function.client.WebClientResponseException;
+import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
 
-// TODO: Make this class implement BookWebClient.
+import java.time.Duration;
+import java.util.List;
+
 @Component
-public class BookWebClientImpl {
+public class BookWebClientImpl implements BookWebClient {
 
-    private WebClient webClient;
+    private final WebClient webClient;
 
-    public BookWebClientImpl(WebClient.Builder builder, ExternalServiceProperties properties) {
-        // TODO: Build the WebClient using builder.baseUrl(properties.baseUrl()).build()
-        // and assign it to this.webClient
-        //
-        // Optional/bonus: this service doesn't require auth, but in a real API you would
-        // often also add builder.defaultHeader("Authorization", "Bearer " + token) here.
+    public BookWebClientImpl(WebClient.Builder builder,
+                             ExternalServiceProperties properties) {
+
+        this.webClient = builder
+                .baseUrl(properties.baseUrl())
+                .build();
     }
 
-    // TODO: Implement getBookAsync(Long id) - fetch one book from GET /books/{id} as
-    // Mono<BookApiResponse>, then map it onto a Mono<BookDto>.
-    //
-    // TODO: Handle the main WebClient error cases and rethrow them as ClientException,
-    // e.g. via onStatus()/onErrorResume():
-    //  - WebClientResponseException (4xx/5xx, e.g. book not found or the faulty/teapot book)
-    //  - WebClientRequestException (connection refused / timeout - the external service is unreachable)
+    @Override
+    public Mono<BookDto> getBookAsync(Long id) {
 
-    // TODO: Implement getAllBooksAsync() - fetch all books from GET /books as
-    // Flux<BookApiResponse>, then map each one onto a BookDto. Handle the same error
-    // cases as getBookAsync() above.
+        return webClient.get()
+                .uri("/books/{id}", id)
+                .retrieve()
+                .bodyToMono(BookApiResponse.class)
+                .timeout(Duration.ofSeconds(5))
+                .retry(3)
+                .map(this::mapToDto)
+                .onErrorResume(WebClientResponseException.class,
+                        ex -> Mono.error(new ClientException("External service error.", ex)))
+                .onErrorResume(WebClientRequestException.class,
+                        ex -> Mono.just(
+                                new BookDto(
+                                        "Unavailable",
+                                        "Unknown",
+                                        "Unknown",
+                                        0.0
+                                )
+                        ));
+    }
 
-    // TODO: Implement getBooksInParallel(Long id1, Long id2) - fetch two books in
-    // parallel with Mono.zip(). Handle the same error cases as getBookAsync() above.
+    @Override
+    public Flux<BookDto> getAllBooksAsync() {
+
+        return webClient.get()
+                .uri("/books")
+                .retrieve()
+                .bodyToFlux(BookApiResponse.class)
+                .timeout(Duration.ofSeconds(5))
+                .retry(3)
+                .map(this::mapToDto)
+                .onErrorResume(WebClientResponseException.class,
+                        ex -> Flux.error(new ClientException("External service error.", ex)))
+                .onErrorResume(WebClientRequestException.class,
+                        ex -> Flux.empty());
+    }
+
+    @Override
+    public Mono<List<BookDto>> getBooksInParallel(Long id1, Long id2) {
+
+        Mono<BookDto> first = getBookAsync(id1);
+        Mono<BookDto> second = getBookAsync(id2);
+
+        return Mono.zip(first, second)
+                .map(tuple -> List.of(tuple.getT1(), tuple.getT2()));
+    }
+
+    private BookDto mapToDto(BookApiResponse book) {
+        return new BookDto(
+                book.title(),
+                book.author(),
+                book.genre(),
+                book.price()
+        );
+    }
 }
